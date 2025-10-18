@@ -1,12 +1,10 @@
-npx create-react-app .
-# De punt betekent: maak in huidige folder
-// src/App.js - Vervang de inhoud met:
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import './App.css';
 
 function App() {
   const canvasRef = useRef(null);
   const [selectedTool, setSelectedTool] = useState('select');
+  const [components, setComponents] = useState([]);
 
   const electricalSymbols = {
     socket: { name: 'Stopcontact', symbol: '🔌' },
@@ -15,17 +13,115 @@ function App() {
     cable: { name: 'Kabel', symbol: '〰️' }
   };
 
-  const addComponent = (type) => {
+  // initialise canvas for high-DPI and draw background once
+  useEffect(() => {
     const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+
+    // treat initial width/height as CSS pixels
+    const cssW = canvas.width;
+    const cssH = canvas.height;
+
+    // set buffer size to device pixels and keep CSS size
+    canvas.width = Math.floor(cssW * dpr);
+    canvas.height = Math.floor(cssH * dpr);
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+
     const ctx = canvas.getContext('2d');
-    
-    // Eenvoudige tekening voor nu
-    ctx.fillStyle = 'blue';
-    ctx.fillRect(Math.random() * 500, Math.random() * 400, 50, 50);
-    
-    // Text toevoegen
-    ctx.fillStyle = 'white';
-    ctx.fillText(electricalSymbols[type].symbol, Math.random() * 500 + 10, Math.random() * 400 + 30);
+    // set transform so all drawing uses CSS-pixel coordinates
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    drawAll(ctx, components);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // run once
+
+  // redraw when components change
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    drawAll(ctx, components);
+  }, [components]);
+
+  // draw using CSS-pixel units (because ctx is transformed)
+  const drawAll = (ctx, list) => {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = Math.floor(ctx.canvas.width / dpr);
+    const cssH = Math.floor(ctx.canvas.height / dpr);
+
+    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    list.forEach((c, i) => drawComponent(ctx, c, list, i));
+  };
+
+  const drawComponent = (ctx, comp, list, index) => {
+    const { type, x, y } = comp;
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+
+    if (type === 'socket') {
+      ctx.fillStyle = '#2b6cb0';
+      ctx.fillRect(x - 30, y - 20, 60, 40);
+      ctx.fillStyle = 'white';
+      ctx.font = '24px Arial';
+      ctx.fillText(electricalSymbols.socket.symbol, x, y);
+    } else if (type === 'switch') {
+      ctx.fillStyle = '#d69e2e';
+      ctx.fillRect(x - 28, y - 18, 56, 36);
+      ctx.fillStyle = 'white';
+      ctx.font = '22px Arial';
+      ctx.fillText(electricalSymbols.switch.symbol, x, y);
+    } else if (type === 'light') {
+      ctx.fillStyle = '#f6ad55';
+      ctx.beginPath();
+      ctx.arc(x, y, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.font = '20px Arial';
+      ctx.fillText(electricalSymbols.light.symbol, x, y);
+    } else if (type === 'cable') {
+      if (index > 0) {
+        const prev = list[index - 1];
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y);
+        ctx.lineTo(x + 12, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#333';
+      ctx.font = '18px Arial';
+      ctx.fillText(electricalSymbols.cable.symbol, x, y - 18);
+    }
+
+    ctx.restore();
+  };
+
+  const addComponentAt = (type, x, y) => {
+    setComponents(prev => [...prev, { type, x, y }]);
+  };
+
+  const handleCanvasClick = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    // coordinates in CSS pixels (match drawing units)
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (selectedTool === 'select') return;
+    addComponentAt(selectedTool, x, y);
   };
 
   return (
@@ -33,25 +129,34 @@ function App() {
       <header className="App-header">
         <h1>⚡ Elektrische Schema Tekenaar</h1>
       </header>
-      
+
       <div className="toolbar">
         {Object.entries(electricalSymbols).map(([key, value]) => (
-          <button 
+          <button
             key={key}
-            onClick={() => addComponent(key)}
+            onClick={() => setSelectedTool(key)}
             className={selectedTool === key ? 'active' : ''}
+            type="button"
           >
             {value.symbol} {value.name}
           </button>
         ))}
+
+        <button
+          onClick={() => { setComponents([]); setSelectedTool('select'); }}
+          type="button"
+        >
+          Reset
+        </button>
       </div>
 
       <div className="canvas-container">
-        <canvas 
+        <canvas
           ref={canvasRef}
           width={800}
           height={600}
           className="electrical-canvas"
+          onClick={handleCanvasClick}
         />
       </div>
     </div>
@@ -59,47 +164,170 @@ function App() {
 }
 
 export default App;
-/* src/App.css - Voeg toe: */
-.App {
-  text-align: center;
-  font-family: Arial, sans-serif;
+```// filepath: /workspaces/elektrische-schema-app/src/App.jsx
+import React, { useRef, useState, useEffect } from 'react';
+import './App.css';
+
+function App() {
+  const canvasRef = useRef(null);
+  const [selectedTool, setSelectedTool] = useState('select');
+  const [components, setComponents] = useState([]);
+
+  const electricalSymbols = {
+    socket: { name: 'Stopcontact', symbol: '🔌' },
+    switch: { name: 'Schakelaar', symbol: '⚡' },
+    light: { name: 'Lamp', symbol: '💡' },
+    cable: { name: 'Kabel', symbol: '〰️' }
+  };
+
+  // initialise canvas for high-DPI and draw background once
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+
+    // treat initial width/height as CSS pixels
+    const cssW = canvas.width;
+    const cssH = canvas.height;
+
+    // set buffer size to device pixels and keep CSS size
+    canvas.width = Math.floor(cssW * dpr);
+    canvas.height = Math.floor(cssH * dpr);
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+
+    const ctx = canvas.getContext('2d');
+    // set transform so all drawing uses CSS-pixel coordinates
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    drawAll(ctx, components);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // run once
+
+  // redraw when components change
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    drawAll(ctx, components);
+  }, [components]);
+
+  // draw using CSS-pixel units (because ctx is transformed)
+  const drawAll = (ctx, list) => {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = Math.floor(ctx.canvas.width / dpr);
+    const cssH = Math.floor(ctx.canvas.height / dpr);
+
+    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    list.forEach((c, i) => drawComponent(ctx, c, list, i));
+  };
+
+  const drawComponent = (ctx, comp, list, index) => {
+    const { type, x, y } = comp;
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+
+    if (type === 'socket') {
+      ctx.fillStyle = '#2b6cb0';
+      ctx.fillRect(x - 30, y - 20, 60, 40);
+      ctx.fillStyle = 'white';
+      ctx.font = '24px Arial';
+      ctx.fillText(electricalSymbols.socket.symbol, x, y);
+    } else if (type === 'switch') {
+      ctx.fillStyle = '#d69e2e';
+      ctx.fillRect(x - 28, y - 18, 56, 36);
+      ctx.fillStyle = 'white';
+      ctx.font = '22px Arial';
+      ctx.fillText(electricalSymbols.switch.symbol, x, y);
+    } else if (type === 'light') {
+      ctx.fillStyle = '#f6ad55';
+      ctx.beginPath();
+      ctx.arc(x, y, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.font = '20px Arial';
+      ctx.fillText(electricalSymbols.light.symbol, x, y);
+    } else if (type === 'cable') {
+      if (index > 0) {
+        const prev = list[index - 1];
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y);
+        ctx.lineTo(x + 12, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#333';
+      ctx.font = '18px Arial';
+      ctx.fillText(electricalSymbols.cable.symbol, x, y - 18);
+    }
+
+    ctx.restore();
+  };
+
+  const addComponentAt = (type, x, y) => {
+    setComponents(prev => [...prev, { type, x, y }]);
+  };
+
+  const handleCanvasClick = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    // coordinates in CSS pixels (match drawing units)
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (selectedTool === 'select') return;
+    addComponentAt(selectedTool, x, y);
+  };
+
+  return (
+    <div className="App">
+      <header className="App-header">
+        <h1>⚡ Elektrische Schema Tekenaar</h1>
+      </header>
+
+      <div className="toolbar">
+        {Object.entries(electricalSymbols).map(([key, value]) => (
+          <button
+            key={key}
+            onClick={() => setSelectedTool(key)}
+            className={selectedTool === key ? 'active' : ''}
+            type="button"
+          >
+            {value.symbol} {value.name}
+          </button>
+        ))}
+
+        <button
+          onClick={() => { setComponents([]); setSelectedTool('select'); }}
+          type="button"
+        >
+          Reset
+        </button>
+      </div>
+
+      <div className="canvas-container">
+        <canvas
+          ref={canvasRef}
+          width={800}
+          height={600}
+          className="electrical-canvas"
+          onClick={handleCanvasClick}
+        />
+      </div>
+    </div>
+  );
 }
 
-.toolbar {
-  padding: 15px;
-  background: #f5f5f5;
-  border-bottom: 2px solid #ddd;
-}
-
-.toolbar button {
-  margin: 0 10px;
-  padding: 10px 15px;
-  border: 2px solid #007acc;
-  background: white;
-  border-radius: 5px;
-  cursor: pointer;
-  font-size: 16px;
-}
-
-.toolbar button:hover {
-  background: #007acc;
-  color: white;
-}
-
-.toolbar button.active {
-  background: #007acc;
-  color: white;
-}
-
-.canvas-container {
-  margin: 20px auto;
-  display: inline-block;
-  border: 1px solid #ccc;
-  border-radius: 5px;
-}
-
-.electrical-canvas {
-  background: white;
-  cursor: crosshair;
-}
-npm start
+export default App;
